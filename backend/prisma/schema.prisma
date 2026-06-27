@@ -1,0 +1,361 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  SUPER_ADMIN
+  HOSPITAL_ADMIN
+  RECEPTIONIST
+  DOCTOR
+  NURSE
+  PATIENT
+}
+
+enum AppointmentStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum AppointmentType {
+  IN_PERSON
+  VIDEO
+  FOLLOW_UP
+  EMERGENCY
+}
+
+enum QueueEntryStatus {
+  WAITING
+  CALLING
+  IN_CONSULTATION
+  COMPLETED
+  SKIPPED
+}
+
+enum PriorityType {
+  NORMAL
+  PRIORITY
+  EMERGENCY
+}
+
+enum NotificationType {
+  EMAIL
+  SMS
+  IN_APP
+}
+
+enum WaitlistStatus {
+  PENDING
+  PROMOTED
+  EXPIRED
+  CANCELLED
+}
+
+model Hospital {
+  id              String          @id @default(uuid())
+  name            String
+  address         String?
+  phone           String?
+  domain          String          @unique
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  deletedAt       DateTime?
+
+  users           User[]
+  departments     Department[]
+  doctors         Doctor[]
+  patients        Patient[]
+  appointments    Appointment[]
+  rooms           Room[]
+  queues          Queue[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+  waitlistEntries WaitlistEntry[]
+
+  @@index([domain])
+}
+
+model User {
+  id              String         @id @default(uuid())
+  hospitalId      String?        // Nullable for Super Admin
+  email           String         @unique
+  passwordHash    String
+  firstName       String
+  lastName        String
+  role            Role
+  isEmailVerified Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  deletedAt       DateTime?
+
+  hospital        Hospital?      @relation(fields: [hospitalId], references: [id])
+  refreshTokens   RefreshToken[]
+  auditLogs       AuditLog[]
+  doctor          Doctor?
+  patient         Patient?
+
+  @@index([email])
+  @@index([hospitalId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([userId])
+}
+
+model Department {
+  id              String          @id @default(uuid())
+  hospitalId      String
+  name            String
+  description     String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  deletedAt       DateTime?
+
+  hospital        Hospital        @relation(fields: [hospitalId], references: [id])
+  doctors         Doctor[]
+  rooms           Room[]
+  appointments    Appointment[]
+  queues          Queue[]
+  waitlistEntries WaitlistEntry[]
+
+  @@index([hospitalId])
+}
+
+model Doctor {
+  id                String             @id @default(uuid())
+  userId            String             @unique
+  hospitalId        String
+  departmentId      String
+  specialization    String
+  qualifications    String
+  biography         String?
+  isActive          Boolean            @default(true)
+  version           Int                @default(1) // For OCC
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  deletedAt         DateTime?
+
+  user              User               @relation(fields: [userId], references: [id])
+  hospital          Hospital           @relation(fields: [hospitalId], references: [id])
+  department        Department         @relation(fields: [departmentId], references: [id])
+  appointments      Appointment[]
+  availabilityRules AvailabilityRule[]
+  queues            Queue[]
+  waitlistEntries   WaitlistEntry[]
+
+  @@index([hospitalId])
+  @@index([departmentId])
+}
+
+model Patient {
+  id               String          @id @default(uuid())
+  userId           String          @unique
+  hospitalId       String
+  medicalHistory   Json?           // Structured summary
+  insuranceInfo    Json?           // Provider, Policy No, Expiry
+  emergencyContact Json?           // Name, Relationship, Phone
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  deletedAt        DateTime?
+
+  user             User            @relation(fields: [userId], references: [id])
+  hospital         Hospital        @relation(fields: [hospitalId], references: [id])
+  appointments     Appointment[]
+  queueEntries     QueueEntry[]
+  documents        Document[]
+  waitlistEntries  WaitlistEntry[]
+
+  @@index([hospitalId])
+}
+
+model Room {
+  id           String        @id @default(uuid())
+  hospitalId   String
+  departmentId String
+  name         String
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  deletedAt    DateTime?
+
+  hospital     Hospital      @relation(fields: [hospitalId], references: [id])
+  department   Department    @relation(fields: [departmentId], references: [id])
+  appointments Appointment[]
+
+  @@index([hospitalId])
+  @@index([departmentId])
+}
+
+model Appointment {
+  id           String            @id @default(uuid())
+  hospitalId   String
+  departmentId String
+  patientId    String
+  doctorId     String
+  roomId       String?
+  startTime    DateTime
+  endTime      DateTime
+  status       AppointmentStatus @default(PENDING)
+  type         AppointmentType   @default(IN_PERSON)
+  notes        String?
+  meetingLink  String?           // For Video consultations
+  version      Int               @default(1) // For OCC
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  deletedAt    DateTime?
+
+  hospital     Hospital          @relation(fields: [hospitalId], references: [id])
+  department   Department        @relation(fields: [departmentId], references: [id])
+  patient      Patient           @relation(fields: [patientId], references: [id])
+  doctor       Doctor            @relation(fields: [doctorId], references: [id])
+  room         Room?             @relation(fields: [roomId], references: [id])
+  queueEntry   QueueEntry?
+
+  @@index([hospitalId])
+  @@index([doctorId, startTime, endTime])
+  @@index([patientId])
+}
+
+model AvailabilityRule {
+  id        String   @id @default(uuid())
+  doctorId  String
+  dayOfWeek Int      // 0 (Sunday) to 6 (Saturday)
+  startTime String   // "HH:MM" format
+  endTime   String   // "HH:MM" format
+  isBlocked Boolean  @default(false)
+  reason    String?  // e.g. "Lunch break", "Conference"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  doctor    Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId])
+}
+
+model WaitlistEntry {
+  id                 String         @id @default(uuid())
+  hospitalId         String
+  patientId          String
+  doctorId           String?        // Optional specific doctor preference
+  departmentId       String         // Mandatory department scoping
+  preferredStartTime DateTime
+  preferredEndTime   DateTime
+  priority           Int            @default(0) // Higher numbers indicate higher priority
+  status             WaitlistStatus @default(PENDING)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  deletedAt          DateTime?
+
+  hospital           Hospital       @relation(fields: [hospitalId], references: [id])
+  department         Department     @relation(fields: [departmentId], references: [id])
+  doctor             Doctor?        @relation(fields: [doctorId], references: [id])
+  patient            Patient        @relation(fields: [patientId], references: [id])
+
+  @@index([hospitalId])
+  @@index([departmentId])
+  @@index([doctorId])
+  @@index([status])
+}
+
+model Queue {
+  id           String        @id @default(uuid())
+  hospitalId   String
+  departmentId String
+  doctorId     String?       // Scoped to department or specific doctor
+  date         DateTime      @db.Date
+  status       Boolean       @default(true) // Active or Closed
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  hospital     Hospital      @relation(fields: [hospitalId], references: [id])
+  department   Department    @relation(fields: [departmentId], references: [id])
+  doctor       Doctor?       @relation(fields: [doctorId], references: [id])
+  entries      QueueEntry[]
+
+  @@unique([hospitalId, departmentId, doctorId, date])
+  @@index([hospitalId])
+}
+
+model QueueEntry {
+  id            String           @id @default(uuid())
+  queueId       String
+  appointmentId String?          @unique // Nullable for Walk-ins
+  patientId     String
+  tokenNumber   Int
+  status        QueueEntryStatus @default(WAITING)
+  priority      PriorityType     @default(NORMAL)
+  estimatedWait Int              @default(0) // minutes
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  queue         Queue            @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  appointment   Appointment?     @relation(fields: [appointmentId], references: [id])
+  patient       Patient          @relation(fields: [patientId], references: [id])
+
+  @@index([queueId])
+}
+
+model Notification {
+  id         String           @id @default(uuid())
+  hospitalId String
+  userId     String
+  type       NotificationType
+  title      String
+  message    String
+  status     String           // PENDING, SENT, FAILED
+  sentAt     DateTime?
+  createdAt  DateTime         @default(now())
+
+  hospital   Hospital         @relation(fields: [hospitalId], references: [id])
+
+  @@index([hospitalId])
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  hospitalId String?  // Nullable for Super Admin actions
+  userId     String
+  action     String   // E.g., "APPOINTMENT_CREATED"
+  details    Json
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  hospital   Hospital? @relation(fields: [hospitalId], references: [id])
+  user       User      @relation(fields: [userId], references: [id])
+
+  @@index([hospitalId])
+  @@index([userId])
+}
+
+model Document {
+  id        String    @id @default(uuid())
+  patientId String
+  name      String
+  fileUrl   String
+  fileType  String
+  uploadedBy String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  patient   Patient   @relation(fields: [patientId], references: [id])
+
+  @@index([patientId])
+}

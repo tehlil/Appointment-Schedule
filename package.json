@@ -1,0 +1,24 @@
+{
+  "name": "healthcare-scheduling-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Enterprise Multi-Tenant Healthcare Appointment Scheduling Platform",
+  "scripts": {
+    "backend:install": "cd backend && npm install",
+    "frontend:install": "cd frontend && npm install",
+    "install:all": "npm install && npm run backend:install && npm run frontend:install",
+    "backend:dev": "cd backend && npm run dev",
+    "frontend:dev": "cd frontend && npm run dev",
+    "dev": "concurrently \"npm run backend:dev\" \"npm run frontend:dev\"",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "prisma:generate": "cd backend && npx prisma generate",
+    "prisma:migrate": "cd backend && npx prisma migrate dev",
+    "prisma:seed": "cd backend && npx prisma db seed",
+    "test:auth": "cd backend && npx ts-node src/test-auth.ts",
+    "test:queue": "cd backend && npx ts-node src/test-queue-jobs.ts"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
