@@ -45,6 +45,18 @@ export function ReceptionDashboard() {
   const [search, setSearch] = useState("");
   const [newWalkIn, setNewWalkIn] = useState({ firstName: "", lastName: "", priority: "NORMAL" });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRecalculating, setIsRecalculating] = useState(false);
+  const [showToast, setShowToast] = useState(false);
+
+  const handleRecalculate = () => {
+    setIsRecalculating(true);
+    setTimeout(() => {
+      setQueue(recalculateWaitTimes([...queue]));
+      setIsRecalculating(false);
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 2000);
+    }, 600);
+  };
 
   // Recalculate wait times client-side for dynamic rendering
   const recalculateWaitTimes = (entries: QueueEntry[]) => {
@@ -121,10 +133,12 @@ export function ReceptionDashboard() {
 
         <div className="flex items-center gap-2">
           <button 
-            onClick={() => setQueue(recalculateWaitTimes([...queue]))}
-            className="flex items-center gap-1.5 px-4 py-2 border border-slate-800 bg-slate-900/60 hover:bg-slate-800 text-slate-300 rounded-lg text-xs font-semibold transition"
+            onClick={handleRecalculate}
+            disabled={isRecalculating}
+            className="flex items-center gap-1.5 px-4 py-2 border border-slate-800 bg-slate-900/60 hover:bg-slate-800 disabled:opacity-50 text-slate-300 rounded-lg text-xs font-semibold transition"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Recalculate Wait Times
+            <RefreshCw className={`w-3.5 h-3.5 ${isRecalculating ? "animate-spin text-blue-400" : ""}`} />
+            {isRecalculating ? "Recalculating..." : "Recalculate Wait Times"}
           </button>
         </div>
       </div>
@@ -323,6 +337,14 @@ export function ReceptionDashboard() {
         </div>
 
       </div>
+
+      {/* Toast Notification */}
+      {showToast && (
+        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-emerald-950 border border-emerald-500/20 text-emerald-400 px-4 py-3 rounded-lg text-xs font-semibold shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <CheckCircle className="w-4 h-4 text-emerald-400" />
+          Queue wait times recalculated successfully!
+        </div>
+      )}
     </div>
   );
 }
