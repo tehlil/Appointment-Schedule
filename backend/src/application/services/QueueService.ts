@@ -147,6 +147,11 @@ export class QueueService {
     };
 
     activeEntries.sort((a, b) => {
+      // 1. Sort by status: CALLING comes before WAITING
+      if (a.status === QueueEntryStatus.CALLING && b.status === QueueEntryStatus.WAITING) return -1;
+      if (a.status === QueueEntryStatus.WAITING && b.status === QueueEntryStatus.CALLING) return 1;
+
+      // 2. Sort by priority weight
       const weightA = getPriorityWeight(a.priority);
       const weightB = getPriorityWeight(b.priority);
       if (weightB !== weightA) {

@@ -52,6 +52,11 @@ export function ReceptionDashboard() {
     const getWeight = (p: string) => (p === "EMERGENCY" ? 3 : p === "PRIORITY" ? 2 : 1);
     
     active.sort((a, b) => {
+      // 1. Sort by status: CALLING comes before WAITING
+      if (a.status === "CALLING" && b.status === "WAITING") return -1;
+      if (a.status === "WAITING" && b.status === "CALLING") return 1;
+
+      // 2. Sort by priority weight
       const wB = getWeight(b.priority);
       const wA = getWeight(a.priority);
       if (wB !== wA) return wB - wA;
