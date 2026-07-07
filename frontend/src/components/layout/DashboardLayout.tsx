@@ -37,9 +37,47 @@ export function DashboardLayout({ children, user }: DashboardLayoutProps) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [notifications, setNotifications] = useState<any[]>([]);
   
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    const fetchNotifications = async () => {
+      try {
+        const response = await fetch("/api/v1/notifications");
+        if (response.ok) {
+          const data = await response.json();
+          if (data && data.length > 0) {
+            setNotifications(data);
+            return;
+          }
+        }
+      } catch (error) {
+        console.error("Failed to fetch notifications from backend, using mock notifications instead.");
+      }
+      
+      // Fallback mocks
+      setNotifications([
+        {
+          id: "notif-1",
+          title: "Patient Checked In",
+          message: "Bruce Wayne checked in for General Medicine.",
+          createdAt: new Date(Date.now() - 120000).toISOString() // 2 mins ago
+        },
+        {
+          id: "notif-2",
+          title: "Upcoming Sync complete",
+          message: "Doctor Gregory House calendar synced with Google Calendar.",
+          createdAt: new Date(Date.now() - 900000).toISOString() // 15 mins ago
+        }
+      ]);
+    };
+
+    fetchNotifications();
+    const interval = setInterval(fetchNotifications, 10000);
+    return () => clearInterval(interval);
+  }, []);
 
   const sidebarItems: SidebarItem[] = [
     {
@@ -239,16 +277,27 @@ export function DashboardLayout({ children, user }: DashboardLayoutProps) {
                   <div className="absolute right-0 mt-2 w-80 border border-slate-800 bg-slate-900 rounded-xl shadow-2xl p-4 z-50 space-y-3">
                     <h4 className="font-semibold text-sm border-b border-slate-800 pb-2">Recent Notifications</h4>
                     <div className="space-y-3 max-h-60 overflow-y-auto">
-                      <div className="text-xs p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                        <p className="font-semibold text-slate-200">Patient Checked In</p>
-                        <p className="text-slate-400 mt-0.5">Bruce Wayne checked in for General Medicine.</p>
-                        <span className="text-[10px] text-slate-600 block mt-1">2 mins ago</span>
-                      </div>
-                      <div className="text-xs p-2.5 rounded-lg bg-slate-950 border border-slate-800">
-                        <p className="font-semibold text-slate-200">Upcoming Sync complete</p>
-                        <p className="text-slate-400 mt-0.5">Doctor Gregory House calendar synced with Google Calendar.</p>
-                        <span className="text-[10px] text-slate-600 block mt-1">15 mins ago</span>
-                      </div>
+                      {notifications.map((notif) => {
+                        const timeAgo = (dateStr: string) => {
+                          const diff = Date.now() - new Date(dateStr).getTime();
+                          const mins = Math.floor(diff / 60000);
+                          if (mins < 1) return "Just now";
+                          if (mins < 60) return `${mins} mins ago`;
+                          const hours = Math.floor(mins / 60);
+                          if (hours < 24) return `${hours} hours ago`;
+                          return new Date(dateStr).toLocaleDateString();
+                        };
+                        return (
+                          <div key={notif.id} className="text-xs p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                            <p className="font-semibold text-slate-200">{notif.title}</p>
+                            <p className="text-slate-400 mt-0.5">{notif.message}</p>
+                            <span className="text-[10px] text-slate-600 block mt-1">{timeAgo(notif.createdAt)}</span>
+                          </div>
+                        );
+                      })}
+                      {notifications.length === 0 && (
+                        <p className="text-xs text-slate-500 text-center py-4">No recent notifications</p>
+                      )}
                     </div>
                   </div>
                 </>

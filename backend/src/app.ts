@@ -10,6 +10,7 @@ import doctorRouter from "./interface/routes/DoctorRoutes";
 import patientRouter from "./interface/routes/PatientRoutes";
 import appointmentRouter from "./interface/routes/AppointmentRoutes";
 import queueRouter from "./interface/routes/QueueRoutes";
+import notificationRouter from "./interface/routes/NotificationRoutes";
 import { prisma } from "./infrastructure/database/PrismaClient";
 
 dotenv.config();
@@ -89,6 +90,7 @@ app.use("/api/v1/patients", patientRouter);
 app.use("/api/v1/appointments", appointmentRouter);
 app.use("/api/v1/hospitals/:hospitalId/queues", queueRouter);
 app.use("/api/v1/queues", queueRouter);
+app.use("/api/v1/notifications", notificationRouter);
 
 // 4. Error Handling Middleware
 app.use((err: Error, req: Request, res: Response, _next: NextFunction) => {
