@@ -1,14 +1,23 @@
 import { Worker, Job } from "bullmq";
 import { prisma } from "../database/PrismaClient";
 import { AppLogger } from "../logger/Logger";
-import { NotificationType, AppointmentStatus, WaitlistStatus, AppointmentType } from "@prisma/client";
+import {
+  NotificationType,
+  AppointmentStatus,
+  WaitlistStatus,
+  AppointmentType,
+} from "@prisma/client";
 import { DomainEvents } from "../../domain/events/EventDispatcher";
 import { AppointmentCreatedEvent } from "../../domain/events/AppointmentEvents";
 
+// const redisConfig = {
+//   host: process.env.REDIS_HOST || "localhost",
+//   port: parseInt(process.env.REDIS_PORT || "6379", 10),
+//   password: process.env.REDIS_PASSWORD || undefined
+// };
+
 const redisConfig = {
-  host: process.env.REDIS_HOST || "localhost",
-  port: parseInt(process.env.REDIS_PORT || "6379", 10),
-  password: process.env.REDIS_PASSWORD || undefined
+  url: process.env.REDIS_URL!,
 };
 
 // 1. Notification Worker
@@ -16,12 +25,14 @@ export const notificationWorker = new Worker(
   "notification-jobs",
   async (job: Job) => {
     const { notificationId, type, title, message } = job.data;
-    AppLogger.info(`Processing Notification Job ${job.id} for Notification ${notificationId}`);
+    AppLogger.info(
+      `Processing Notification Job ${job.id} for Notification ${notificationId}`,
+    );
 
     try {
       // Fetch notification record from DB (to resolve patient/user IDs if needed)
       const notification = await prisma.notification.findUnique({
-        where: { id: notificationId }
+        where: { id: notificationId },
       });
 
       if (!notification) {
@@ -30,10 +41,14 @@ export const notificationWorker = new Worker(
 
       // Simulate sending notifications via SMS or Email gateway stubs
       if (type === NotificationType.EMAIL) {
-        AppLogger.info(`[SMTP Mock Server] Sending email to User: ${notification.userId}`);
+        AppLogger.info(
+          `[SMTP Mock Server] Sending email to User: ${notification.userId}`,
+        );
         AppLogger.info(`Subject: ${title} | Body: ${message}`);
       } else if (type === NotificationType.SMS) {
-        AppLogger.info(`[SMS Mock Gateway] Sending text to User: ${notification.userId}`);
+        AppLogger.info(
+          `[SMS Mock Gateway] Sending text to User: ${notification.userId}`,
+        );
         AppLogger.info(`Message: ${message}`);
       }
 
@@ -42,24 +57,27 @@ export const notificationWorker = new Worker(
         where: { id: notificationId },
         data: {
           status: "SENT",
-          sentAt: new Date()
-        }
+          sentAt: new Date(),
+        },
       });
 
       AppLogger.info(`Successfully dispatched notification ${notificationId}`);
     } catch (error: any) {
-      AppLogger.error(`Failed to dispatch notification ${notificationId}`, error);
-      
+      AppLogger.error(
+        `Failed to dispatch notification ${notificationId}`,
+        error,
+      );
+
       // Update status to FAILED in DB
       await prisma.notification.update({
         where: { id: notificationId },
-        data: { status: "FAILED" }
+        data: { status: "FAILED" },
       });
-      
+
       throw error; // Let BullMQ handle job retries
     }
   },
-  { connection: redisConfig }
+  { connection: redisConfig },
 );
 
 // 2. Calendar Sync Worker
@@ -67,18 +85,25 @@ export const calendarSyncWorker = new Worker(
   "calendar-sync-jobs",
   async (job: Job) => {
     const { appointmentId, hospitalId } = job.data;
-    AppLogger.info(`Processing Calendar Sync Job ${job.id} for Appointment ${appointmentId}`);
+    AppLogger.info(
+      `Processing Calendar Sync Job ${job.id} for Appointment ${appointmentId}`,
+    );
 
     try {
       // Simulate external Google/Outlook calendar calls
-      AppLogger.info(`[Calendar Provider Mock] Syncing calendar event for Appointment ${appointmentId} under Hospital ${hospitalId}`);
+      AppLogger.info(
+        `[Calendar Provider Mock] Syncing calendar event for Appointment ${appointmentId} under Hospital ${hospitalId}`,
+      );
       // Mark mock success
     } catch (error) {
-      AppLogger.error(`Failed to sync calendar for Appointment ${appointmentId}`, error);
+      AppLogger.error(
+        `Failed to sync calendar for Appointment ${appointmentId}`,
+        error,
+      );
       throw error;
     }
   },
-  { connection: redisConfig }
+  { connection: redisConfig },
 );
 
 // 3. Waitlist Promotion Worker
@@ -86,7 +111,9 @@ export const waitlistPromotionWorker = new Worker(
   "waitlist-promotion-jobs",
   async (job: Job) => {
     const { hospitalId, departmentId, doctorId, startTime, endTime } = job.data;
-    AppLogger.info(`Processing Waitlist Promotion Job ${job.id} for Slot: ${startTime} - ${endTime}`);
+    AppLogger.info(
+      `Processing Waitlist Promotion Job ${job.id} for Slot: ${startTime} - ${endTime}`,
+    );
 
     try {
       // Find pending waitlist entries for this department/doctor
@@ -96,12 +123,12 @@ export const waitlistPromotionWorker = new Worker(
           departmentId,
           doctorId: doctorId || undefined,
           status: WaitlistStatus.PENDING,
-          deletedAt: null
+          deletedAt: null,
         },
         orderBy: [
           { priority: "desc" }, // Higher numbers = higher priority
-          { createdAt: "asc" } // Earliest checkin first
-        ]
+          { createdAt: "asc" }, // Earliest checkin first
+        ],
       });
 
       if (waitlist.length === 0) {
@@ -113,24 +140,31 @@ export const waitlistPromotionWorker = new Worker(
       const slotStart = new Date(startTime);
       const slotEnd = new Date(endTime);
 
-      const candidate = waitlist.find(entry => {
+      const candidate = waitlist.find((entry) => {
         // Preferred time bounds (patient can choose a broad window)
-        return slotStart >= entry.preferredStartTime && slotEnd <= entry.preferredEndTime;
+        return (
+          slotStart >= entry.preferredStartTime &&
+          slotEnd <= entry.preferredEndTime
+        );
       });
 
       if (!candidate) {
-        AppLogger.info(`No waitlisted candidates found whose preferences overlap the freed slot window.`);
+        AppLogger.info(
+          `No waitlisted candidates found whose preferences overlap the freed slot window.`,
+        );
         return;
       }
 
-      AppLogger.info(`Promoting waitlisted Patient ${candidate.patientId} to the open slot`);
+      AppLogger.info(
+        `Promoting waitlisted Patient ${candidate.patientId} to the open slot`,
+      );
 
       // Execute promotion in transaction
       await prisma.$transaction(async (tx) => {
         // 1. Mark waitlist entry as PROMOTED
         await tx.waitlistEntry.update({
           where: { id: candidate.id },
-          data: { status: WaitlistStatus.PROMOTED }
+          data: { status: WaitlistStatus.PROMOTED },
         });
 
         // 2. Pre-book the slot as PENDING (holds it for them)
@@ -145,30 +179,39 @@ export const waitlistPromotionWorker = new Worker(
             status: AppointmentStatus.PENDING,
             type: AppointmentType.IN_PERSON,
             notes: "Automatically promoted from the waitlist.",
-            version: 1
-          }
+            version: 1,
+          },
         });
 
         // 3. Dispatch AppointmentCreatedEvent (will notify them of promotion)
-        await DomainEvents.dispatch(new AppointmentCreatedEvent(hospitalId, appt));
+        await DomainEvents.dispatch(
+          new AppointmentCreatedEvent(hospitalId, appt),
+        );
       });
 
-      AppLogger.info(`Successfully promoted patient ${candidate.patientId} from waitlist`);
+      AppLogger.info(
+        `Successfully promoted patient ${candidate.patientId} from waitlist`,
+      );
     } catch (error) {
       AppLogger.error("Failed to execute waitlist promotion check", error);
       throw error;
     }
   },
-  { connection: redisConfig }
+  { connection: redisConfig },
 );
 
 // Worker error listeners
 const registerListeners = (worker: Worker) => {
   worker.on("failed", (job, err) => {
-    AppLogger.error(`BullMQ Job ${job?.id} failed on queue ${worker.name}`, err);
+    AppLogger.error(
+      `BullMQ Job ${job?.id} failed on queue ${worker.name}`,
+      err,
+    );
   });
   worker.on("completed", (job) => {
-    AppLogger.debug(`BullMQ Job ${job.id} completed successfully on queue ${worker.name}`);
+    AppLogger.debug(
+      `BullMQ Job ${job.id} completed successfully on queue ${worker.name}`,
+    );
   });
 };
 
